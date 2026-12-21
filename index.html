@@ -49,6 +49,9 @@
   #where .cap:active{transform:scale(.96)}
   #where .cap .pen{font-size:11px; opacity:.65; margin-left:7px; font-weight:400; letter-spacing:0}
   @media (hover:hover){ #where .cap:hover{filter:brightness(1.15)} }
+  #route-note{margin:6px 0 0; font-size:13px; line-height:1.5; color:var(--ink)}
+  #route-note a{color:var(--accent); text-decoration:underline; text-underline-offset:.18em; display:inline-block}
+  #route-note a:focus-visible{outline:2px solid var(--accent); outline-offset:3px}
   #coach{width:100%; font-size:11.5px; color:var(--dim); opacity:.9; margin-top:2px}
 
   body.nocfg .clockbit{display:none}
@@ -125,6 +128,7 @@
   <div class="stage">
     <div id="onboardSlot"></div>
     <div id="where" class="clockbit">—</div>
+    <p id="route-note" class="clockbit">只按方向估算，未必到你目的地。<a href="https://tnews.mtr.com.hk/alert/last_train_tc_m.html" target="_blank" rel="noopener noreferrer">港鐵尾班車查詢</a></p>
     <div id="count" class="clockbit">--:--:--</div>
     <div id="mood" class="clockbit"></div>
     <div id="live" class="clockbit"></div>
@@ -149,7 +153,7 @@
       <summary>進階：後備時間</summary>
       <label>後備時間（實測數據未齊先用）</label>
       <input id="inTime" type="time" value="00:30">
-      <div class="hint">唔使查嘢：我哋嘅「夜間觀察者」每晚實測全網真・尾班車，你個站有數據就會自動用實測時間。未齊數據前先用呢個後備值（市區站多數 00:20–00:50）。</div>
+      <div class="hint">有近期觀測數據就用同方向嘅末班估算，冇就用你設定嘅時間。要確認去唔去到目的地，請查港鐵。</div>
     </details>
     <button id="saveCfg">開始倒數</button>
   </div>
@@ -218,9 +222,9 @@ const MOODS = {
   aware:  "開始執嘢。",
   hurry:  "係時候埋單。",
   run:    "走啦！！",
-  missed: "聽朝見。"
+  missed: "已過估算時間"
 };
-const MISSED_SUB = "尾班車已經開出 · 而家淨返：的士 ／ 通宵巴士 ／ 訓公司";
+const MISSED_SUB = "實際有冇車到你目的地，請查港鐵。";
 
 /* ============ sprites (source of truth: pixel-lab/sprites/, GridFab) ============ */
 const SPRITES = {"idle0":{"pal":{"a":"#8c6a3a","b":"#5578ab","c":"#3a5a8c","d":"#263f66","e":"#2a3040","f":"#141a26","g":"#222c3e","h":"#c49a72","i":"#0c111c","j":"#e8c49a"},"rows":["...ffff.....","..feeeef....","..feeeeef...","..fejjjjf...","..fejjfjf...","...fhjjf....","...fccccf...","..fccccbcf..","..facccbcf..","..facccbcf..","..fadcccdf..","...fddddf...","....ffff....","....fg.gf...","....fg.gf...","....fg.gf...","...fff.fff..","...iiiiiii.."]},"idle1":{"pal":{"a":"#8c6a3a","b":"#5578ab","c":"#3a5a8c","d":"#263f66","e":"#2a3040","f":"#141a26","g":"#222c3e","h":"#c49a72","i":"#0c111c","j":"#e8c49a"},"rows":["............","...ffff.....","..feeeef....","..feeeeef...","..fejjjjf...","..fejjfjf...","...fhjjf....","...fccccf...","..fccccbcf..","..facccbcf..","..facccbcf..","..fadcccdf..","....ffff....","....fg.gf...","....fg.gf...","....fg.gf...","...fff.fff..","...iiiiiii.."]},"idle2":{"pal":{"a":"#8c6a3a","b":"#5578ab","c":"#3a5a8c","d":"#263f66","e":"#2a3040","f":"#141a26","g":"#222c3e","h":"#c49a72","i":"#0c111c","j":"#e8c49a"},"rows":["...ffff.....","..feeeef....","..feeeeef...","..fejjjjf...","..fejjjjf...","...fhjjf....","...fccccf...","..fccccbcf..","..facccbcf..","..facccbcf..","..fadcccdf..","...fddddf...","....ffff....","....fg.gf...","....fg.gf...","....fg.gf...","...fff.fff..","...iiiiiii.."]},"run0":{"pal":{"a":"#8c6a3a","b":"#5578ab","c":"#3a5a8c","d":"#263f66","e":"#2a3040","f":"#141a26","g":"#222c3e","h":"#c49a72","i":"#0c111c","j":"#e8c49a"},"rows":["...ffff.....","..feeeef....","..feeeeef...","..fejjjjf...","..fejjfjf...","...fhjjf....","...fccccf...","..fccccbcf..","..facccbcf..","..facccbcf..","..fadcccdf..","...fddddf...","....ffff....","...fgg..gf..","..fgg...gf..","..fg....fgf.",".fff.....ff.","..iiiiiiii.."]},"run1":{"pal":{"a":"#8c6a3a","b":"#5578ab","c":"#3a5a8c","d":"#263f66","e":"#2a3040","f":"#141a26","g":"#222c3e","h":"#c49a72","i":"#0c111c","j":"#e8c49a"},"rows":["...ffff.....","..feeeef....","..feeeeef...","..fejjjjf...","..fejjfjf...","...fhjjf....","...fccccf...","..fccccbcf..","..facccbcf..","..facccbcf..","..fadcccdf..","...fddddf...","....ffff....","...fggg.....","....fgg.....","....fgfg....","...ff.ff....","...iiiii...."]},"sit":{"pal":{"a":"#8c6a3a","b":"#5578ab","c":"#3a5a8c","d":"#263f66","e":"#2a3040","f":"#141a26","g":"#222c3e","h":"#c49a72","i":"#0c111c","j":"#e8c49a"},"rows":["....ffff....","...feeeef...","...feeeeef..","...fejjfjf..","....fhjjf...","...fccccf...","..fccccbcf..","..facccbcf..","..fddcccf...","..fggffggf..","..fggffggf..","...ff..fff..","............","..iiiiiiii.."]},"train":{"pal":{"a":"#c3c9d4","b":"#8e97a8","c":"#20242c","d":"#fff2b8","e":"#141a26","f":"#c94040","g":"#c9a441","h":"#ffd76a"},"rows":["..eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee...",".eaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaae..",".eaahhhahhhbahhhahhhbahhhahhhbahhhahhhbhhhe.",".eaahhhahhhbahhhahhhbahhhahhhbahhhahhhbhhhe.",".eaahhhahhhbahhhahhhbahhhahhhbahhhahhhbhhhe.",".eaagggggggbagggggggbagggggggbagggggggbggge.",".eaaaaaaaaabaaaaaaaabaaaaaaaabaaaaaaaabaaae.",".effffffffffffffffffffffffffffffffffffffffe.",".eaaaaaaaaabaaaaaaaabaaaaaaaabaaaaaaaabaahd.",".ebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbe.","..eeecceeeeeeecceeeeeeecceeeeeeecceeeeecce..",".....ee.......ee.......ee.......ee.....ee..."]},"lamp":{"pal":{"a":"#38415c","b":"#141a26","c":"#2c3446","d":"#1c2333","e":"#0c111c"},"rows":["..bbbbbb..","..baaaab..","..baddab..","..baddab..","..baaaab..","..bbaabb..","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","....bb....","...bccb...","..eeeeee.."]},"moon":{"pal":{"y":"#f4ecd0","c":"#d9cfae"},"rows":["..yyyy..",".yyyyyy.","yyyycyyy","yyyyyyyy","ycyyyyyy","yyyyycyy",".yyyyyy.","..yyyy.."]}};
@@ -617,16 +621,16 @@ function tick(){
 
   if (cfg){
     const stas = LINES[cfg.line].stas;
-    const destName = (cfg.dir || "UP") === "UP" ? stas[stas.length - 1][1] : stas[0][1];
+    const directionName = (cfg.dir || "UP") === "UP" ? stas[stas.length - 1][1] : stas[0][1];
     $("where").innerHTML =
       '<span class="cap" role="button" tabindex="0" title="撳一下改站" style="background:' + LINE_COLOR[cfg.line] + '">' +
         STA_NAME[cfg.sta] + '<span class="pen">✎</span></span>' +
-      "<span>往" + destName + " · 尾班車 " + et.time + "（" + et.tag + "）</span>" +
+      "<span>" + directionName + "方向 · 末班估算 " + et.time + "（" + et.tag + "）</span>" +
       (coachDone() ? "" : '<div id="coach">撳站名可以隨時改</div>');
   }
 
   if (phase === "missed"){
-    $("count").textContent = "聽朝見。";
+    $("count").textContent = MOODS.missed;
     $("mood").textContent = MISSED_SUB;
   } else {
     $("count").textContent = fmtLeft(ms);
