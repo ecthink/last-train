@@ -202,6 +202,22 @@ function overnightService(now, selection){
     now >= Date.parse(date + "T00:30:00+08:00") && now < Date.parse(date + "T" + end + ":00+08:00")
   ) || null;
 }
+// MTR festive-service notice PR-26-086-C, p.12.
+// A finite extension from AsiaWorld-Expo towards Hong Kong, not overnight service.
+// Use Hong Kong timestamps and retain the dated notice until the next service morning.
+const FESTIVE_AWE_EXTENSIONS = [
+  { serviceDate: "2026-12-24", departureDate: "2026-12-25", time: "02:00", dateLabel: "12/25" },
+  { serviceDate: "2026-12-27", departureDate: "2026-12-28", time: "01:00", dateLabel: "12/28" },
+  { serviceDate: "2027-01-03", departureDate: "2027-01-04", time: "01:00", dateLabel: "1/4" }
+];
+function festiveExtension(now, selection){
+  if (!selection || selection.line !== "AEL" || selection.sta !== "AWE" || selection.dir !== "DOWN") return null;
+  const entry = FESTIVE_AWE_EXTENSIONS.find(({serviceDate, departureDate}) =>
+    now >= Date.parse(serviceDate + "T12:00:00+08:00") &&
+    now < Date.parse(departureDate + "T06:00:00+08:00")
+  );
+  return entry ? {...entry, target: Date.parse(entry.departureDate + "T" + entry.time + ":00+08:00")} : null;
+}
 function nextOccurrence(now, hhmm){
   const [h, m] = hhmm.split(":").map(Number);
   const t = new Date(now);
@@ -620,10 +636,16 @@ function tick(){
   if (!cfg && !MOCK_PHASE) return;
   const now = new Date();
   const holiday = MOCK_PHASE ? null : overnightService(now, cfg);
+  const extension = MOCK_PHASE ? null : festiveExtension(now, cfg);
   let ms, hoursUntil, phase, et = { time: "00:30", tag: "示範" };
   if (holiday){
     phase = "overnight";
     hoursUntil = 24;
+  } else if (extension){
+    et = { time: extension.time, tag: "官方公布 · " + extension.dateLabel };
+    ms = extension.target - now;
+    hoursUntil = ms <= 0 ? 24 : ms / 3600000;
+    phase = ms <= 0 ? "missed" : phaseFor(hoursUntil);
   } else if (MOCK_PHASE){
     phase = MOCK_PHASE;
     const mins = MOCK_MINS ?? ({ calm: 300, settle: 90, aware: 45, hurry: 20, run: 6, missed: -1 })[phase] ?? 60;
@@ -650,12 +672,12 @@ function tick(){
       '<span class="cap" role="button" tabindex="0" title="撳一下改站" style="background:' + LINE_COLOR[cfg.line] + '">' +
         STA_NAME[cfg.sta] + '<span class="pen">✎</span></span>' +
       (holiday ? "<span>" + LINES[cfg.line].name + (cfg.line === "EAL" ? " · 金鐘至上水段" : "") + "</span>" :
-        "<span>" + directionName + "方向 · 末班估算 " + et.time + "（" + et.tag + "）</span>") +
+        "<span>" + directionName + "方向 · " + (extension ? "官方尾班 " : "末班估算 ") + et.time + "（" + et.tag + "）</span>") +
       (coachDone() ? "" : '<div id="coach">撳站名可以隨時改</div>');
   }
 
-  $("route-note").hidden = Boolean(holiday);
-  $("holiday-note").hidden = !holiday;
+  $("route-note").hidden = Boolean(holiday || extension);
+  $("holiday-note").hidden = !(holiday || extension);
   if (holiday){
     $("count").textContent = "通宵服務";
     $("mood").textContent = "";
@@ -663,6 +685,12 @@ function tick(){
       ? "安排：金鐘至上水段通宵。過境班次另查港鐵。"
       : "安排：班次同停站請以港鐵公告為準。");
     const link = FESTIVE_MTR_NOTICE + "#page=" + holiday.page;
+    if ($("holiday-link").getAttribute("href") !== link) $("holiday-link").href = link;
+  } else if (extension){
+    $("count").textContent = ms <= 0 ? "已過公布時間" : fmtLeft(ms);
+    $("mood").textContent = ms <= 0 ? MISSED_SUB : MOODS[phase];
+    $("holiday-text").textContent = "特別安排：博覽館往市區尾班 " + extension.dateLabel + " 凌晨 " + extension.time + " 開出（香港時間）。請提早入閘，以港鐵公告為準。";
+    const link = FESTIVE_MTR_NOTICE + "#page=12";
     if ($("holiday-link").getAttribute("href") !== link) $("holiday-link").href = link;
   } else if (phase === "missed"){
     $("count").textContent = MOODS.missed;
