@@ -610,7 +610,7 @@ async function fetchLive(){
         html += '<div class="chip">往' + dest + "：" + chip(d[dir]) + "</div>";
       }
     }
-    $("live").innerHTML = html || '<div class="chip">今晚已經冇車</div>';
+    $("live").innerHTML = html || '<div class="chip">暫未有即時到站資料</div>';
   } catch(e){ $("live").innerHTML = ""; }
 }
 
