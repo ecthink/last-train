@@ -62,7 +62,7 @@
     font-size:min(11vw, 64px); margin:18px 0 10px; letter-spacing:2px;
     color:var(--ink); text-shadow:0 0 24px rgba(246,209,59,.12);
   }
-  body.phase-overnight #count{font-size:min(10vw, 48px)}
+  body.phase-overnight #count,body.phase-disney-extension #count{font-size:min(10vw, 48px)}
   body.phase-run #count{animation:pulse 1s steps(2) infinite; color:#ffd9d9}
   @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
   #mood{font-size:17px; color:var(--ink); opacity:.9; min-height:26px}
@@ -191,6 +191,17 @@ const FESTIVE_NIGHTS = [
   { date: "2027-01-01", label: "除夕", page: 9 }
 ];
 const FESTIVE_WHOLE_LINES = new Set(["ISL", "TWL", "KTL", "SIL", "TKL", "TCL", "TML"]);
+function directionName(line, dir){
+  if (line === "DRL") return dir === "DOWN" ? "迪士尼" : "欣澳";
+  const stas = LINES[line].stas;
+  return dir === "DOWN" ? stas[0][1] : stas[stas.length - 1][1];
+}
+// MTR PR-26-086-C p.10: line service window, not station departure time.
+function disneyFestiveService(now, selection){
+  return Boolean(selection && selection.line === "DRL"
+    && now >= Date.parse("2027-01-01T00:00:00+08:00")
+    && now < Date.parse("2027-01-01T02:00:00+08:00"));
+}
 function overnightService(now, selection){
   if (!selection) return null;
   const { line, sta, dir = "UP" } = selection;
@@ -552,8 +563,8 @@ function fillCfgUI(){
     const stas = LINES[sl.value].stas;
     $("selSta").innerHTML = stas.map(([c, n]) => '<option value="' + c + '">' + n + "</option>").join("");
     $("selDir").innerHTML =
-      '<option value="UP">往' + stas[stas.length - 1][1] + " 方向</option>" +
-      '<option value="DOWN">往' + stas[0][1] + " 方向</option>";
+      '<option value="UP">往' + directionName(sl.value, "UP") + " 方向</option>" +
+      '<option value="DOWN">往' + directionName(sl.value, "DOWN") + " 方向</option>";
   };
   sl.onchange = fillSta;
   if (cfg){ sl.value = cfg.line; fillSta(); $("selSta").value = cfg.sta; $("selDir").value = cfg.dir || "UP"; $("inTime").value = cfg.time; }
@@ -637,9 +648,13 @@ function tick(){
   const now = new Date();
   const holiday = MOCK_PHASE ? null : overnightService(now, cfg);
   const extension = MOCK_PHASE ? null : festiveExtension(now, cfg);
+  const disneyExtension = !MOCK_PHASE && disneyFestiveService(now, cfg);
   let ms, hoursUntil, phase, et = { time: "00:30", tag: "示範" };
   if (holiday){
     phase = "overnight";
+    hoursUntil = 24;
+  } else if (disneyExtension){
+    phase = "disney-extension";
     hoursUntil = 24;
   } else if (extension){
     et = { time: extension.time, tag: "官方公布 · " + extension.dateLabel };
@@ -661,23 +676,23 @@ function tick(){
   }
 
   document.body.className = "phase-" + phase + (cfg ? "" : " nocfg");
-  scenePhase = holiday ? "calm" : phase;
+  scenePhase = holiday || disneyExtension ? "calm" : phase;
   sceneProgress.hoursUntil = hoursUntil;
   sceneProgress.train = Math.min(1, Math.max(0, 1 - hoursUntil / 2));
 
   if (cfg){
-    const stas = LINES[cfg.line].stas;
-    const directionName = (cfg.dir || "UP") === "UP" ? stas[stas.length - 1][1] : stas[0][1];
+    const direction = directionName(cfg.line, cfg.dir || "UP");
     $("where").innerHTML =
       '<span class="cap" role="button" tabindex="0" title="撳一下改站" style="background:' + LINE_COLOR[cfg.line] + '">' +
         STA_NAME[cfg.sta] + '<span class="pen">✎</span></span>' +
       (holiday ? "<span>" + LINES[cfg.line].name + (cfg.line === "EAL" ? " · 金鐘至上水段" : "") + "</span>" :
-        "<span>" + directionName + "方向 · " + (extension ? "官方尾班 " : "末班估算 ") + et.time + "（" + et.tag + "）</span>") +
+        disneyExtension ? "<span>" + direction + "方向 · 除夕特別安排</span>" :
+        "<span>" + direction + "方向 · " + (extension ? "官方尾班 " : "末班估算 ") + et.time + "（" + et.tag + "）</span>") +
       (coachDone() ? "" : '<div id="coach">撳站名可以隨時改</div>');
   }
 
-  $("route-note").hidden = Boolean(holiday || extension);
-  $("holiday-note").hidden = !(holiday || extension);
+  $("route-note").hidden = Boolean(holiday || extension || disneyExtension);
+  $("holiday-note").hidden = !(holiday || extension || disneyExtension);
   if (holiday){
     $("count").textContent = "通宵服務";
     $("mood").textContent = "";
@@ -685,6 +700,12 @@ function tick(){
       ? "安排：金鐘至上水段通宵。過境班次另查港鐵。"
       : "安排：班次同停站請以港鐵公告為準。");
     const link = FESTIVE_MTR_NOTICE + "#page=" + holiday.page;
+    if ($("holiday-link").getAttribute("href") !== link) $("holiday-link").href = link;
+  } else if (disneyExtension){
+    $("count").textContent = "延長服務";
+    $("mood").textContent = "";
+    $("holiday-text").textContent = "除夕特別安排：1/1 凌晨 02:00 前維持服務（香港時間）。尾班車及轉車時間請查港鐵。";
+    const link = FESTIVE_MTR_NOTICE + "#page=10";
     if ($("holiday-link").getAttribute("href") !== link) $("holiday-link").href = link;
   } else if (extension){
     $("count").textContent = ms <= 0 ? "已過公布時間" : fmtLeft(ms);
