@@ -62,7 +62,7 @@
     font-size:min(11vw, 64px); margin:18px 0 10px; letter-spacing:2px;
     color:var(--ink); text-shadow:0 0 24px rgba(246,209,59,.12);
   }
-  body.phase-overnight #count,body.phase-disney-extension #count{font-size:min(10vw, 48px)}
+  body.phase-overnight #count,body.phase-disney-extension #count,body.new-year-notice #count{font-size:min(10vw, 48px)}
   body.phase-run #count{animation:pulse 1s steps(2) infinite; color:#ffd9d9}
   @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
   #mood{font-size:17px; color:var(--ink); opacity:.9; min-height:26px}
@@ -129,7 +129,7 @@
   <div class="stage">
     <div id="onboardSlot"></div>
     <div id="where" class="clockbit">—</div>
-    <p id="route-note" class="clockbit">只按方向估算，未必到你目的地。<a href="https://tnews.mtr.com.hk/alert/last_train_tc_m.html" target="_blank" rel="noopener noreferrer">港鐵尾班車查詢</a></p>
+    <p id="route-note" class="clockbit"><span id="route-text">只按方向估算，未必到你目的地。</span><a id="route-link" href="https://tnews.mtr.com.hk/alert/last_train_tc_m.html" target="_blank" rel="noopener noreferrer">港鐵尾班車查詢</a></p>
     <p id="holiday-note" class="clockbit" hidden><span id="holiday-text"></span> <a id="holiday-link" target="_blank" rel="noopener noreferrer">港鐵節日公告</a></p>
     <div id="count" class="clockbit">--:--:--</div>
     <div id="mood" class="clockbit"></div>
@@ -212,6 +212,20 @@ function overnightService(now, selection){
   return FESTIVE_NIGHTS.find(({date}) =>
     now >= Date.parse(date + "T00:30:00+08:00") && now < Date.parse(date + "T" + end + ":00+08:00")
   ) || null;
+}
+// Keep the published frequency band at 00:30. Only show a notice if the ordinary estimate has already passed.
+function newYearOvernightGap(now, selection){
+  const start = Date.parse("2027-01-01T00:00:00+08:00");
+  const band = Date.parse("2027-01-01T00:30:00+08:00");
+  return now >= start && now < band && Boolean(overnightService(band, selection));
+}
+// Official ordinary-service time for the specific Sea Horizons → Admiralty direction.
+function officialOrdinaryTime(selection){
+  if (selection && selection.line === "SIL" && selection.sta === "SOH" && selection.dir === "DOWN"){
+    return { time: "00:42", tag: "港鐵公布", official: true,
+      link: "https://www.mtr.com.hk/ch/customer/services/service_hours_search.php?query_type=search&station=89" };
+  }
+  return null;
 }
 // MTR festive-service notice PR-26-086-C, p.12.
 // A finite extension from AsiaWorld-Expo towards Hong Kong, not overnight service.
@@ -606,6 +620,8 @@ async function fetchLearned(){
 // a week without a fresh night (Aug–Oct 2026 went 5 weeks) → the user's own time
 const STALE_DAYS = 7;
 function effTime(){
+  const official = officialOrdinaryTime(cfg);
+  if (official) return official;
   const e = cfg && learned[cfg.line + "-" + cfg.sta + "-" + (cfg.dir || "UP")];
   if (e && e.time && e.updated){
     const tonight = new Date(Date.now() + 8 * 3600e3 - 12 * 3600e3).toISOString().slice(0, 10); // HKT service date
@@ -675,8 +691,9 @@ function tick(){
     phase = phaseFor(hoursUntil);
   }
 
-  document.body.className = "phase-" + phase + (cfg ? "" : " nocfg");
-  scenePhase = holiday || disneyExtension ? "calm" : phase;
+  const newYearGap = !MOCK_PHASE && phase === "missed" && newYearOvernightGap(now, cfg);
+  document.body.className = "phase-" + phase + (newYearGap ? " new-year-notice" : "") + (cfg ? "" : " nocfg");
+  scenePhase = holiday || disneyExtension || newYearGap ? "calm" : phase;
   sceneProgress.hoursUntil = hoursUntil;
   sceneProgress.train = Math.min(1, Math.max(0, 1 - hoursUntil / 2));
 
@@ -686,13 +703,16 @@ function tick(){
       '<span class="cap" role="button" tabindex="0" title="撳一下改站" style="background:' + LINE_COLOR[cfg.line] + '">' +
         STA_NAME[cfg.sta] + '<span class="pen">✎</span></span>' +
       (holiday ? "<span>" + LINES[cfg.line].name + (cfg.line === "EAL" ? " · 金鐘至上水段" : "") + "</span>" :
-        disneyExtension ? "<span>" + direction + "方向 · 除夕特別安排</span>" :
-        "<span>" + direction + "方向 · " + (extension ? "官方尾班 " : "末班估算 ") + et.time + "（" + et.tag + "）</span>") +
+        disneyExtension || newYearGap ? "<span>" + direction + "方向 · 除夕特別安排</span>" :
+        "<span>" + direction + "方向 · " + (extension || et.official ? "官方尾班 " : "末班估算 ") + et.time + "（" + et.tag + "）</span>") +
       (coachDone() ? "" : '<div id="coach">撳站名可以隨時改</div>');
   }
 
-  $("route-note").hidden = Boolean(holiday || extension || disneyExtension);
-  $("holiday-note").hidden = !(holiday || extension || disneyExtension);
+  $("route-note").hidden = Boolean(holiday || extension || disneyExtension || newYearGap);
+  $("route-text").textContent = et.official ? "普通日尾班車時間，請提早入閘。" : "只按方向估算，未必到你目的地。";
+  const routeLink = et.link || "https://tnews.mtr.com.hk/alert/last_train_tc_m.html";
+  if ($("route-link").getAttribute("href") !== routeLink) $("route-link").href = routeLink;
+  $("holiday-note").hidden = !(holiday || extension || disneyExtension || newYearGap);
   if (holiday){
     $("count").textContent = "通宵服務";
     $("mood").textContent = "";
@@ -713,8 +733,16 @@ function tick(){
     $("holiday-text").textContent = "特別安排：博覽館往市區尾班 " + extension.dateLabel + " 凌晨 " + extension.time + " 開出（香港時間）。請提早入閘，以港鐵公告為準。";
     const link = FESTIVE_MTR_NOTICE + "#page=12";
     if ($("holiday-link").getAttribute("href") !== link) $("holiday-link").href = link;
+  } else if (newYearGap){
+    $("count").textContent = "節日安排";
+    $("mood").textContent = "";
+    $("holiday-text").textContent = cfg.line === "EAL"
+      ? "除夕安排：金鐘至上水段通宵，過境班次另查港鐵。實際班次及停站請查港鐵。"
+      : "除夕通宵服務安排已公布，實際班次及停站請查港鐵。";
+    const link = FESTIVE_MTR_NOTICE + "#page=9";
+    if ($("holiday-link").getAttribute("href") !== link) $("holiday-link").href = link;
   } else if (phase === "missed"){
-    $("count").textContent = MOODS.missed;
+    $("count").textContent = et.official ? "已過公布時間" : MOODS.missed;
     $("mood").textContent = MISSED_SUB;
   } else {
     $("count").textContent = fmtLeft(ms);
